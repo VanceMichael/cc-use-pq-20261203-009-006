@@ -3,6 +3,7 @@ import {
     type Booking, type Lesson, type Minute, type Product, type State,
 } from '../model.js';
 import { canTeach, chooseProduct } from './catalog.js';
+import { assertVenueOpen } from '../sales/protection.js';
 
 export interface Slot {
     venue:string;
@@ -24,6 +25,7 @@ function validateSlot(state:State, product:Product, data:Slot, now:Minute, exclu
     if (venue.closed.some(value => overlapping(value,window))) {
         conflict('venue_closed','该场地在所选时段关闭');
     }
+    assertVenueOpen(state,data.venue,window);
     const limit=Math.min(venue.limit,product.seatMaximum,product.perCoach * data.coaches.length);
     if (data.seatCount > limit || data.seatCount < 1) {
         refuse('seat_capacity','名额超过场地、师资或课型允许的人数');

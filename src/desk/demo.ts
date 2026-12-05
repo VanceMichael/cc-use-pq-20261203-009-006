@@ -64,6 +64,38 @@ try {
     const reconcile=await use('/finance/reconcile',undefined,'finance');
     assert.equal(reconcile.ok,true);
     console.log(JSON.stringify({lesson:settled.lesson.id,invoice:settled.invoices[0],pack:pack.balance},null,2));
+
+    // 教学点停课：受保护的已确认学位转入独立补办窗口，再用保护课时接续到恢复课。
+    await use('/learners',{id:'wan',name:'小万',birth:'2010-02-11'});
+    await use('/learners/wan/consents',{id:'guard',guardian:'g1',from:day,until:day+1800});
+    await use('/packs',{id:'winter-w',learner:'wan',track:'ski',boughtAt:day,until:day+2000,
+        units:20,unitPrice:2000},'finance');
+    await use('/lessons',{id:'blocked',product:'ski-intro',venue:'hillside',
+        start:day+300,end:day+360,coaches:['coach-li'],seatCount:4});
+    await use('/bookings',{id:'reserved',lesson:'blocked',learner:'wan',pack:'winter-w'});
+    await use('/bookings/reserved/confirm',{expected:1});
+    const notice=await use('/venues/hillside/suspensions',{
+        id:'sus-demo',notice:'NOTICE-1',from:day+300,to:day+360,reason:'缆车检修'});
+    assert.equal(notice.suspension.status,'notified');
+    const stopped=await use('/lessons/blocked/suspension',{
+        suspension:'sus-demo',expected:(await use('/lessons/blocked/roster')).revision});
+    assert.deepEqual(stopped.protections,['reserved-protection']);
+    const ordinary=await use('/packs/winter-w');
+    assert.equal(ordinary.balance.available,10);
+    assert.equal(ordinary.balance.protectedReserve,10);
+    await use('/lessons',{id:'recovery',product:'ski-intro',venue:'hillside',
+        start:day+500,end:day+560,coaches:['coach-li'],seatCount:4});
+    const coverage=await use('/lessons/recovery/coverage?learner=wan');
+    assert.equal(coverage.canCover,true);
+    now=day+400;
+    await use('/bookings',{id:'renewed',lesson:'recovery',learner:'wan',
+        funding:[{kind:'protection',id:'reserved-protection',units:10}]});
+    const renewed=await use('/bookings/renewed/confirm',{expected:1});
+    assert.equal(renewed.quote.sources[0].id,'reserved-protection');
+    const protectedView=await use('/learners/wan/protections');
+    assert.deepEqual([protectedView[0].held,protectedView[0].available],[10,0]);
+    console.log(JSON.stringify({suspension:stopped.suspension,protections:stopped.protections,
+        ordinaryPack:ordinary.balance,renewedBooking:renewed.id},null,2));
 } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));

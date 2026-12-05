@@ -1,5 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import { DeskError, levels, refuse, type Actor, type Coach, type Product } from '../model.js';
+import { DeskError, levels, refuse, type Actor, type Coach, type FundingSource, type Product } from '../model.js';
 import type { Slot } from '../program/planner.js';
 
 export type Input=Record<string,unknown>;
@@ -94,6 +94,17 @@ export const cents=(value:unknown)=>whole(value,'金额',0,2_000_000);
 export const bps=(value:unknown)=>whole(value,'万分比',0,10000);
 export const seats=(value:unknown)=>whole(value,'名额',1,120);
 export const ids=(value:unknown)=>array(value,'编号列表',v=>id(v),0,120);
+
+export function funding(value:unknown):FundingSource[] {
+    return array(value,'出资凭据',raw=>{
+        const row=record(raw);
+        return {
+            kind:choice(row.kind,'凭据种类',['pack','protection']),
+            id:id(row.id,'凭据编号'),
+            units:whole(row.units,'承担课时单位',1,100000),
+        };
+    },1,20);
+}
 
 export function actor(headers:IncomingHttpHeaders):Actor {
     if (!headers['x-desk-actor'] || !headers['x-desk-role']) {

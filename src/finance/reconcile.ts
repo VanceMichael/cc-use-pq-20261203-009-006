@@ -67,18 +67,45 @@ export function reconcile(state:State) {
         }
     }
     const packUsed=new Map<string,number>();
+    const protectionUsed=new Map<string,number>();
     for (const row of Object.values(state.invoices).filter(item=>item.units>0)) {
-        const pack=state.bookings[row.booking]?.quote.pack;
-        if (!pack || !Object.hasOwn(state.packs,pack)) {
-            problems.push({code:'pack_missing',reference:row.id});
+        const booking=state.bookings[row.booking];
+        if (!booking) {
+            problems.push({code:'invoice_without_booking',reference:row.id});
             continue;
         }
-        packUsed.set(pack,(packUsed.get(pack)??0)+row.units);
+        const sources=row.sources ?? (booking.quote.pack
+            ? [{kind:'pack' as const,id:booking.quote.pack,units:row.units}] : []);
+        const sourceSum=sources.reduce((total,source)=>total+source.units,0);
+        if (sourceSum!==row.units) {
+            problems.push({code:'invoice_source_sum',reference:row.id,actual:sourceSum,expected:row.units});
+        }
+        for (const source of sources) {
+            if (source.kind==='pack') {
+                if (!Object.hasOwn(state.packs,source.id)) {
+                    problems.push({code:'pack_missing',reference:row.id});
+                    continue;
+                }
+                packUsed.set(source.id,(packUsed.get(source.id)??0)+source.units);
+            } else {
+                if (!Object.hasOwn(state.protections,source.id)) {
+                    problems.push({code:'protection_missing',reference:row.id});
+                    continue;
+                }
+                protectionUsed.set(source.id,(protectionUsed.get(source.id)??0)+source.units);
+            }
+        }
     }
     for (const [id,used] of packUsed) {
         const limit=state.packs[id].units;
         if (used>limit) {
             problems.push({code:'pack_overdraw',reference:id,actual:used,expected:limit});
+        }
+    }
+    for (const [id,used] of protectionUsed) {
+        const limit=state.protections[id].units;
+        if (used>limit) {
+            problems.push({code:'protection_overdraw',reference:id,actual:used,expected:limit});
         }
     }
     for (const lesson of Object.values(state.lessons).filter(row=>row.status==='closed')) {
@@ -94,5 +121,6 @@ export function reconcile(state:State) {
         cashCollected:addAmounts(Object.values(state.payments),row=>row.amount),
         cashReturned:addAmounts(Object.values(state.credits),row=>row.amount),
         unitsCharged:addAmounts(Object.values(state.invoices),row=>row.units),
+        protectedUnitsCharged:addAmounts([...protectionUsed.values()],row=>row),
     };
 }

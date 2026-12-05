@@ -1,11 +1,10 @@
 import {
     addAmounts, find, type Booking,type FieldRecord,type Invoice,type Lesson,type State,
-} from '../model.js';
-import { priced } from '../sales/entitlements.js';
+} from '../model.js';import { priced } from '../sales/entitlements.js';
 import { balanceInvoice } from './billing.js';
 
 interface Proof {
-    type:'stage'|'charged_absence'|'withdrawal'|'provider_stop';
+    type:'stage'|'charged_absence'|'withdrawal'|'provider_stop'|'protected_stop';
     recognized:number;
     explanation:string;
     at:number;
@@ -27,7 +26,7 @@ function attendance(lesson:Lesson,field:FieldRecord) {
     };
 }
 
-function reasonFor(invoice:Invoice,booking:Booking,lesson:Lesson,field?:FieldRecord):Proof {
+function reasonFor(invoice:Invoice,booking:Booking,lesson:Lesson,state:State,field?:FieldRecord):Proof {
     if (invoice.reason==='withdrawal') {
         const ended=booking.endedAt??invoice.createdAt;
         return {
@@ -41,6 +40,16 @@ function reasonFor(invoice:Invoice,booking:Booking,lesson:Lesson,field?:FieldRec
         return {
             type:'provider_stop',recognized:0,explanation:lesson.cancellation??'未开课取消',
             at:lesson.closedAt??invoice.createdAt,
+        };
+    }
+    if (invoice.reason==='protected_stop') {
+        const granted=Object.values(state.protections)
+            .filter(item=>item.originBooking===booking.id);
+        return {
+            type:'protected_stop',recognized:0,
+            explanation:lesson.cancellation??'教学点停课',
+            at:lesson.closedAt??invoice.createdAt,
+            actor:granted[0]?.grantedBy,
         };
     }
     if (invoice.reason==='absent') {
@@ -66,7 +75,7 @@ export function explainCharge(state:State,id:string) {
     const booking=find(state.bookings,invoice.booking,'booking');
     const lesson=find(state.lessons,invoice.lesson,'lesson');
     const field=state.field[booking.id];
-    const proof=reasonFor(invoice,booking,lesson,field);
+    const proof=reasonFor(invoice,booking,lesson,state,field);
     const expected=priced(booking.quote,proof.recognized);
     const issues:string[]=[];
     if (invoice.reason==='teaching'&&!field?.resolution) {
@@ -89,6 +98,11 @@ export function explainCharge(state:State,id:string) {
         enrollment:{booking:booking.id,learner:booking.learner,lesson:booking.lesson,status:booking.status},
         teaching:field?attendance(lesson,field):undefined,
         proof,
+        funding:{
+            quoted:booking.quote.sources??(booking.quote.pack
+                ?[{kind:'pack',id:booking.quote.pack,units:booking.quote.packUnits}]:[]),
+            charged:invoice.sources??[],
+        },
         cash:view.paid-view.returned,
         remaining:view.remaining,
         issues,

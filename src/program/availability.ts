@@ -1,17 +1,19 @@
 import {
     DeskError, find, interval, levels, overlapping, participants, refuse, same,
-    type Lesson,type Minute,type State,
+    type FundingSource, type Lesson,type Minute,type State,
 } from '../model.js';
 import { chooseProduct } from './catalog.js';
 import { eligibility } from './eligibility.js';
 import { overlapsLearner } from './planner.js';
 import { verifyPack } from '../sales/entitlements.js';
+import { lessonCoverage, verifyFunding } from '../sales/funding.js';
 
 interface Request {
     learner:string;
     from:Minute;
     to:Minute;
     pack?:string;
+    sources?:FundingSource[];
     venue?:string;
     product?:string;
 }
@@ -36,7 +38,16 @@ function issuesFor(state:State,lesson:Lesson,request:Request,now:Minute) {
         }
         problems.push(error.code);
     }
-    if (request.pack) {
+    if (request.sources?.length) {
+        try {
+            verifyFunding(state,request.sources,lesson,request.learner,lesson.product.packUnits,now);
+        } catch (error) {
+            if (!(error instanceof DeskError)) {
+                throw error;
+            }
+            problems.push(error.code);
+        }
+    } else if (request.pack) {
         try {
             verifyPack(state,request.pack,lesson,request.learner,lesson.product.packUnits,now);
         } catch (error) {
@@ -46,15 +57,17 @@ function issuesFor(state:State,lesson:Lesson,request:Request,now:Minute) {
             problems.push(error.code);
         }
     }
+    const coverage=lessonCoverage(state,lesson,request.learner,now);
     return {
         id:lesson.id,
         start:lesson.start,
         end:lesson.end,
         venue:lesson.venue,
         cashPrice:lesson.product.cashPrice,
-        packUnits:request.pack?lesson.product.packUnits:undefined,
+        packUnits:request.pack||request.sources?.length?lesson.product.packUnits:undefined,
         priceVersion:lesson.product.version,
         seats:Math.max(remaining,0),
+        canCover:coverage.canCover,
         problems,
         available:!problems.length,
     };

@@ -1,8 +1,8 @@
 import { active, conflict, expectRevision, find, insert, participants, refuse,
-    type Actor,type Booking,type Minute,type State } from '../model.js';
+    type Actor,type Booking,type FundingSource,type Minute,type State } from '../model.js';
 import { eligibility } from '../program/eligibility.js';
 import { overlapsLearner } from '../program/planner.js';
-import { makeQuote, verifyPack } from './entitlements.js';
+import { buildQuote, recheckQuoteFunding } from './funding.js';
 import { issueInvoice } from '../finance/billing.js';
 
 export function flushExpired(state:State,now:Minute,only?:string) {
@@ -23,11 +23,14 @@ export function flushExpired(state:State,now:Minute,only?:string) {
 }
 
 export function hold(state:State, id:string, lessonId:string, learnerId:string, pack:string|undefined,
-    now:Minute) {
+    now:Minute, funding?:FundingSource[]) {
     const lesson=find(state.lessons,lessonId,'lesson');
     const learner=find(state.learners,learnerId,'learner');
     if (lesson.status!=='open' || lesson.start<=now) {
         conflict('enrollment_closed','课次已停止受理学位预约');
+    }
+    if (pack && funding?.length) {
+        refuse('funding_shape','传统课包编号与出资凭据只能选择一种方式');
     }
     flushExpired(state,now,lessonId);
     if (participants(state,lessonId,now).length>=lesson.seatCount) {
@@ -37,7 +40,7 @@ export function hold(state:State, id:string, lessonId:string, learnerId:string, 
         conflict('learner_overlap','学员已有全部或局部重叠的课程预约');
     }
     const qualification=eligibility(learner,lesson.product,lesson.start,lesson.end,now);
-    const quote=makeQuote(state,lesson,learnerId,pack,now);
+    const quote=buildQuote(state,lesson,learnerId,pack,funding,now);
     const booking:Booking={
         id,lesson:lessonId,learner:learnerId,status:'held',createdAt:now,
         expiresAt:Math.min(lesson.start,now+lesson.product.holdMinutes),
@@ -63,9 +66,7 @@ export function confirmBooking(state:State,id:string,expected:number,now:Minute)
     }
     const learner=find(state.learners,booking.learner,'learner');
     const updated=eligibility(learner,lesson.product,lesson.start,lesson.end,now);
-    if (booking.quote.pack) {
-        verifyPack(state,booking.quote.pack,lesson,booking.learner,booking.quote.packUnits,now,booking.id);
-    }
+    recheckQuoteFunding(state,booking,now);
     booking.eligibility=structuredClone(updated);
     booking.status='enrolled';
     booking.confirmedAt=now;

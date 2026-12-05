@@ -1,6 +1,6 @@
 import {
     active, addAmounts, conflict, find, insert, refuse, rounded,
-    type Lesson, type Minute, type Pack, type Quote, type State,
+    type FundingSource, type Lesson, type Minute, type Pack, type Quote, type State,
 } from '../model.js';
 
 export function sellPack(state:State,value:Omit<Pack,'revision'>, now:Minute) {
@@ -11,14 +11,48 @@ export function sellPack(state:State,value:Omit<Pack,'revision'>, now:Minute) {
     return insert(state.packs,value.id,{...value,revision:1});
 }
 
+export function quoteSources(quote: Quote): FundingSource[] {
+    if (quote.sources && quote.sources.length) {
+        return quote.sources.map(value => ({...value}));
+    }
+    return quote.pack ? [{kind: 'pack', id: quote.pack, units: quote.packUnits}] : [];
+}
+
+/** All units actually charged against a funding ledger entry, split by booking invoice sources. */
+export function invoiceUnits(state: State): Map<string, number> {
+    const totals = new Map<string, number>();
+    const key = (kind: FundingSource['kind'], id: string) => kind + ':' + id;
+    for (const invoice of Object.values(state.invoices)) {
+        const sources = invoice.sources ?? (invoice.units > 0 && state.bookings[invoice.booking]?.quote.pack
+            ? [{kind: 'pack' as const, id: state.bookings[invoice.booking].quote.pack!, units: invoice.units}]
+            : []);
+        for (const source of sources) {
+            totals.set(key(source.kind, source.id), (totals.get(key(source.kind, source.id)) ?? 0) + source.units);
+        }
+    }
+    return totals;
+}
+
 export function packBalance(state:State,id:string,now:Minute,excludeBooking?:string) {
     const pack=find(state.packs,id,'pack');
-    const funded=Object.values(state.bookings).filter(value => value.quote.pack===id);
-    const charges=new Map(Object.values(state.invoices).map(value => [value.booking,value]));
-    const consumed=addAmounts(funded,value => charges.get(value.id)?.units ?? 0);
+    const funded=Object.values(state.bookings).filter(value =>
+        value.quote.pack===id || quoteSources(value.quote).some(source => source.kind==='pack' && source.id===id));
+    const charges=invoiceUnits(state);
+    const consumed=charges.get('pack:'+id) ?? 0;
     const held=addAmounts(funded.filter(value => value.id!==excludeBooking && active(value,now)
-        && !charges.has(value.id)), value=>value.quote.packUnits);
-    return {id,initial:pack.units,consumed,held,available:pack.units-consumed-held,until:pack.until};
+        && !state.invoices[value.id]), value =>
+        quoteSources(value.quote).find(source => source.kind==='pack' && source.id===id)?.units ?? 0);
+    // Units already moved into protected entitlements no longer belong to the ordinary balance.
+    const protectedReserve=Object.values(state.protections)
+        .filter(protection => protection.sourcePack===id)
+        .reduce((total,protection) => {
+            const spent=addAmounts(Object.values(state.invoices),invoice =>
+                addAmounts(invoice.sources ?? [],source =>
+                    source.kind==='protection' && source.id===protection.id ? source.units : 0));
+            return total + protection.units - spent;
+        },0);
+    return {id,initial:pack.units,consumed,held,protectedReserve,
+        available:pack.units-consumed-held-protectedReserve,until:pack.until};
 }
 
 export function extendPack(state:State,id:string,expected:number,until:Minute,now:Minute) {

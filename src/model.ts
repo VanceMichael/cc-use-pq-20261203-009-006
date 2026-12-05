@@ -5,6 +5,14 @@ export type Minute = number;
 export type BookingStatus = 'held' | 'enrolled' | 'cancelled' | 'expired' | 'bumped';
 export type SessionStatus = 'open' | 'running' | 'closed' | 'cancelled';
 export type Outcome = 'taught' | 'interrupted' | 'excused' | 'absent';
+export type FundingKind = 'pack' | 'protection';
+export type SuspensionStatus = 'notified' | 'revoked';
+
+export interface FundingSource {
+    kind: FundingKind;
+    id: string;
+    units: number;
+}
 
 export interface Actor {
     id: string;
@@ -100,12 +108,44 @@ export interface Pack {
     revision: number;
 }
 
+export interface Suspension {
+    id: string;
+    venue: string;
+    notice: string;
+    from: Minute;
+    to: Minute;
+    reason: string;
+    status: SuspensionStatus;
+    notifiedAt: Minute;
+    revokedAt?: Minute;
+    revokeReason?: string;
+}
+
+export interface Protection {
+    id: string;
+    learner: string;
+    track: Track;
+    sourcePack: string;
+    originBooking: string;
+    originLesson: string;
+    venue: string;
+    units: number;
+    unitPrice: number;
+    protectedFrom: Minute;
+    protectedUntil: Minute;
+    grantedAt: Minute;
+    grantedBy: string;
+    suspension: string;
+    notice: string;
+}
+
 export interface Quote {
     productVersion: number;
     cashPrice: number;
     packUnits: number;
     method: 'cash' | 'pack';
     pack?: string;
+    sources?: FundingSource[];
     total: number;
     stageWeights: number[];
     lateMinutes: number;
@@ -161,10 +201,11 @@ export interface Invoice {
     booking: string;
     lesson: string;
     learner: string;
-    reason: 'teaching' | 'withdrawal' | 'operator' | 'absent';
+    reason: 'teaching' | 'withdrawal' | 'operator' | 'protected_stop' | 'absent';
     amount: number;
     cash: number;
     units: number;
+    sources?: FundingSource[];
     recognized: number;
     refunded: number;
     createdAt: Minute;
@@ -216,6 +257,8 @@ export interface State {
     payments: Record<string, Payment>;
     credits: Record<string, Credit>;
     periods: Record<string, Period>;
+    suspensions: Record<string, Suspension>;
+    protections: Record<string, Protection>;
 }
 
 export function emptyState(): State {
@@ -232,6 +275,8 @@ export function emptyState(): State {
         payments: {},
         credits: {},
         periods: {},
+        suspensions: {},
+        protections: {},
     };
 }
 

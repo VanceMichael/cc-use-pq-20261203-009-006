@@ -1,6 +1,7 @@
 import { addAmounts, conflict, find, insert, refuse,
     type Actor,type Booking,type Credit,type Invoice,type Minute,type Payment,type State } from '../model.js';
 import { priced } from '../sales/entitlements.js';
+import { splitAllocation } from '../sales/funding.js';
 
 export function accountingWritable(state:State,at:Minute) {
     const closed=Object.values(state.periods).find(value=>value.from<=at && at<value.to);
@@ -18,7 +19,9 @@ export function issueInvoice(state:State,booking:Booking,reason:Invoice['reason'
     const amount=priced(booking.quote,weight);
     const bill:Invoice={
         id:booking.id, booking:booking.id,lesson:booking.lesson,learner:booking.learner,
-        reason,amount:amount.effective,cash:amount.cash,units:amount.units,
+        reason,amount:amount.effective,cash:amount.cash,
+        units:amount.units,
+        sources:splitAllocation(booking.quote,amount.units),
         recognized:weight,refunded:0,createdAt:now,issuedBy:actor.id,
     };
     return insert(state.invoices,bill.id,bill);

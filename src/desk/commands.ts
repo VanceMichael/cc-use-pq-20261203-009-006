@@ -6,6 +6,9 @@ import { addConsent, recordAssessment, registerLearner, revokeConsent } from '..
 import { changeSlot, createLesson, reviseCapacity } from '../program/planner.js';
 import { cancelLesson, confirmBooking, flushExpired, hold, withdrawBooking } from '../sales/admission.js';
 import { extendPack, sellPack } from '../sales/entitlements.js';
+import {
+    deliverSuspensionNotice, revokeSuspensionNotice, stopLessonForSuspension,
+} from '../sales/protection.js';
 import { amendUnbilledMark, closeClass, markCheckin, markStage, openClass, resolveClassVisit } from '../field/delivery.js';
 import { collect, refund } from '../finance/billing.js';
 import { closePeriod } from '../finance/periods.js';
@@ -92,7 +95,8 @@ export const commands:Command[]=[
     {
         role:'office',name:'booking_hold',path:/^\/bookings$/,
         process:(state,data,_actor,now)=>hold(state,input.id(data.id),input.id(data.lesson),input.id(data.learner),
-            input.optional(data.pack,v=>input.id(v)),now),
+            input.optional(data.pack,v=>input.id(v)),now,
+            input.optional(data.funding,v=>input.funding(v))),
     },
     {
         role:'office',name:'booking_confirm',path:/^\/bookings\/([^/]+)\/confirm$/,
@@ -111,6 +115,24 @@ export const commands:Command[]=[
         role:'office',name:'lesson_cancel',path:/^\/lessons\/([^/]+)\/cancel$/,
         process:(state,data,actor,now,id)=>cancelLesson(state,id,input.revision(data.expected),
             input.string(data.reason,'停班原因'),actor,now),
+    },
+    {
+        role:'office',name:'suspension_notice',path:/^\/venues\/([^/]+)\/suspensions$/,
+        process:(state,data,_actor,now,venue)=>deliverSuspensionNotice(state,{
+            id:input.id(data.id),venue,notice:input.id(data.notice,'停课通知编号'),
+            from:input.time(data.from),to:input.time(data.to),
+            reason:input.string(data.reason,'停课原因'),
+        },now),
+    },
+    {
+        role:'office',name:'suspension_revoke',path:/^\/suspensions\/([^/]+)\/revoke$/,
+        process:(state,data,_actor,now,id)=>revokeSuspensionNotice(state,id,
+            input.string(data.reason,'撤销原因'),now),
+    },
+    {
+        role:'office',name:'lesson_suspend',path:/^\/lessons\/([^/]+)\/suspension$/,
+        process:(state,data,actor,now,id)=>stopLessonForSuspension(state,id,input.id(data.suspension,'停课通知'),
+            input.revision(data.expected),actor,now),
     },
     {
         role:'coach',name:'field_open',path:/^\/field\/lessons\/([^/]+)\/open$/,

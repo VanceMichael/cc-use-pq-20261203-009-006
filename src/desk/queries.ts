@@ -3,6 +3,8 @@ import { profile } from '../program/eligibility.js';
 import { availablePlanning, enrollmentOptions } from '../program/availability.js';
 import { roster } from '../program/planner.js';
 import { packBalance } from '../sales/entitlements.js';
+import { learnerProtections, venueSuspensions } from '../sales/protection.js';
+import { lessonCoverage } from '../sales/funding.js';
 import { atVenue, brief, learnerItinerary } from '../field/gate.js';
 import { aging, balanceInvoice } from '../finance/billing.js';
 import { previewPeriod, receiptBook } from '../finance/periods.js';
@@ -42,6 +44,12 @@ export const queries:Query[]=[
             to:input.moment(p,'to'),
             venue:input.optional(p.get('venue')??undefined,v=>input.id(v)),
             pack:input.optional(p.get('pack')??undefined,v=>input.id(v)),
+            sources:input.optional(p.getAll('source').length||undefined,()=>p.getAll('source').map(raw=>{
+                const [kind,id,units]=String(raw).split(':');
+                return {kind:input.choice(kind,'凭据种类',['pack','protection']),
+                    id:input.id(id,'凭据编号'),
+                    units:input.whole(Number(units),'承担课时单位',1,100000)};
+            })),
             product:input.optional(p.get('product')??undefined,v=>input.id(v)),
         },n),
     },
@@ -135,6 +143,26 @@ export const queries:Query[]=[
     {
         roles:['finance'],path:/^\/periods\/([^/]+)$/,
         view:(s,_p,_n,id)=>receiptBook(s,id),
+    },
+    {
+        roles:['office'],path:/^\/venues\/([^/]+)\/suspensions$/,
+        view:(s,_p,_n,id)=>{
+            find(s.venues,id,'venue');
+            return venueSuspensions(s,id);
+        },
+    },
+    {
+        roles:['office'],path:/^\/learners\/([^/]+)\/protections$/,
+        view:(s,_p,n,id)=>learnerProtections(s,id,n),
+    },
+    {
+        roles:['office'],path:/^\/lessons\/([^/]+)\/coverage$/,
+        view:(s,p,n,id)=>{
+            const lesson=find(s.lessons,id,'lesson');
+            const learner=input.id(p.get('learner'),'学员');
+            find(s.learners,learner,'learner');
+            return lessonCoverage(s,lesson,learner,n);
+        },
     },
     {
         roles:['office','finance'],path:/^\/audit$/,
